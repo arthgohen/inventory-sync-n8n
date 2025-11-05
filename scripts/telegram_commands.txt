@@ -1,0 +1,7 @@
+# Register these with BotFather:
+# /setcommands
+
+status - Get system health/overview
+force_sync - Trigger full reconciliation
+last_errors - Show recent DLQ items
+rollback_last - Roll back the last sync event for a SKU

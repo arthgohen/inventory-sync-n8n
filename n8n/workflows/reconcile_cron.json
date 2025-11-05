@@ -1,0 +1,218 @@
+{
+  "name": "Reconcile & DLQ Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "triggerTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        }
+      },
+      "id": "cron_reconcile",
+      "name": "Cron (every minute)",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [
+        200,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT sku, shopify_qty, woocommerce_qty FROM inventory_state WHERE shopify_qty <> woocommerce_qty LIMIT 50;"
+      },
+      "id": "mysql_diff",
+      "name": "Fetch Divergence",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2,
+      "position": [
+        420,
+        200
+      ],
+      "credentials": {
+        "mySql": {
+          "id": "mysql-creds",
+          "name": "MySQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
+        "text": "={{`\u26a0\ufe0f Divergences: ` + $json.sku + ` S:` + $json.shopify_qty + ` W:` + $json.woocommerce_qty}}",
+        "additionalFields": {
+          "replyMarkup": {
+            "type": "inlineKeyboard",
+            "inlineKeyboard": [
+              [
+                {
+                  "text": "View Product",
+                  "callbackData": "view"
+                },
+                {
+                  "text": "Retry",
+                  "callbackData": "retry"
+                },
+                {
+                  "text": "Rollback",
+                  "callbackData": "rollback"
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "id": "Telegram_Diff_Report",
+      "name": "Telegram Diff Report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        900,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "tg-creds",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, payload FROM dlq WHERE retried=0 LIMIT 10;"
+      },
+      "id": "mysql_dlq",
+      "name": "Fetch DLQ",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2,
+      "position": [
+        420,
+        380
+      ],
+      "credentials": {
+        "mySql": {
+          "id": "mysql-creds",
+          "name": "MySQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "return items.map(i => ({ json: JSON.parse(i.json.payload) }));"
+      },
+      "id": "dlq_parse",
+      "name": "Parse DLQ Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        620,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
+        "text": "={{`\u2757DLQ item for ` + $json.sku}}",
+        "additionalFields": {
+          "replyMarkup": {
+            "type": "inlineKeyboard",
+            "inlineKeyboard": [
+              [
+                {
+                  "text": "View Product",
+                  "callbackData": "view"
+                },
+                {
+                  "text": "Retry",
+                  "callbackData": "retry"
+                },
+                {
+                  "text": "Rollback",
+                  "callbackData": "rollback"
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "id": "Telegram_DLQ_Notice",
+      "name": "Telegram DLQ Notice",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        900,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "tg-creds",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Cron (every minute)": {
+      "main": [
+        [
+          {
+            "node": "Fetch Divergence",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch DLQ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Divergence": {
+      "main": [
+        [
+          {
+            "node": "Telegram Diff Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch DLQ": {
+      "main": [
+        [
+          {
+            "node": "Parse DLQ Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse DLQ Payload": {
+      "main": [
+        [
+          {
+            "node": "Telegram DLQ Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "staticData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "instanceId": "generated"
+  },
+  "pinData": {}
+}
